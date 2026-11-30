@@ -1312,7 +1312,9 @@ function renderLegend(){
 function renderDocPanel(){
   const el = document.getElementById('docPanel');
   if(!el) return;
-  el.innerHTML = DOC_ORDER.map(sigla => {
+  // O painel mostra só os documentos que têm data cadastrada em pelo menos um colaborador.
+  const comRegistro = DOC_ORDER.filter(sigla => DATA.some(e => e.docs[sigla]));
+  el.innerHTML = comRegistro.map(sigla => {
     const meta = DOC_META[sigla];
     const counts = {vencido:0, a_vencer:0, valido:0, sem_registro:0};
     const itens = [];
@@ -1350,7 +1352,7 @@ function renderDocPanel(){
       <div class="doc-bar" style="height:7px;border-radius:2px;overflow:hidden;display:flex;background:var(--gray-dim);margin-bottom:8px;">${segs}</div>
       <div style="max-height:170px;overflow-y:auto;">${proximos}</div>
     </div>`;
-  }).join('');
+  }).join('') || `<div style="grid-column:1/-1;font-size:12px;color:var(--text-dim);">Nenhum documento com data cadastrada ainda. Cadastre uma data em um colaborador para ele aparecer aqui.</div>`;
 
   el.querySelectorAll('[data-doc-card]').forEach(card => {
     card.addEventListener('mouseenter', () => { card.style.transform = 'translateY(-1px)'; card.style.boxShadow = '0 4px 14px rgba(0,0,0,0.35)'; });
