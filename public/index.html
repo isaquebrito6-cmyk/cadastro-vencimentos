@@ -238,7 +238,7 @@
     body.printing-card #printArea img{width:85.6mm;height:54mm;display:block;margin:0 0 6mm 0;page-break-inside:avoid;}
     @page{margin:10mm;}
   }
-  @media print{ body{background:#fff;color:#000;} .toolbar,.banner,.row-actions{display:none;} }
+  @media print{ body{background:#fff;color:#000;} .toolbar,.banner,.row-actions,#docPanelToggle{display:none;} }
 </style>
 </head>
 <body>
@@ -575,7 +575,7 @@
 
   <div class="kpi-row" id="kpiRow"></div>
 
-  <div class="section-head"><span class="idx">01</span><h2>Painel por Documento</h2><span class="line"></span></div>
+  <div class="section-head"><span class="idx">01</span><h2>Painel por Documento</h2><span class="line"></span><button type="button" class="btn ghost" id="docPanelToggle" aria-controls="docPanel" aria-expanded="true">🙈 Ocultar</button></div>
   <p class="section-sub">Situação individual de cada tipo de documento, com os próximos vencimentos específicos daquele documento.</p>
   <div class="doc-panel-grid" id="docPanel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;"></div>
 
@@ -1553,6 +1553,28 @@ async function ativarNotificacao(){
   }catch(err){
     statusEl.textContent = 'Não foi possível mostrar a notificação neste aparelho. O aviso no topo da página continua funcionando.';
   }
+}
+
+// ---------- Painel por Documento: ocultar / mostrar (a escolha fica salva neste aparelho) ----------
+function aplicarPainelDocumentos(oculto){
+  const painel = document.getElementById('docPanel');
+  const botao = document.getElementById('docPanelToggle');
+  painel.style.display = oculto ? 'none' : 'grid';
+  // o texto explicativo logo acima do painel acompanha
+  if(painel.previousElementSibling && painel.previousElementSibling.classList.contains('section-sub')) painel.previousElementSibling.style.display = oculto ? 'none' : '';
+  botao.textContent = oculto ? '👁️ Mostrar' : '🙈 Ocultar';
+  botao.setAttribute('aria-expanded', String(!oculto));
+}
+function ligarBotaoPainelDocumentos(){
+  const CHAVE = 'vencimentos-painel-docs-oculto';
+  let oculto = false;
+  try{ oculto = localStorage.getItem(CHAVE) === '1'; }catch(_){}
+  aplicarPainelDocumentos(oculto);
+  document.getElementById('docPanelToggle').addEventListener('click', () => {
+    oculto = !oculto;
+    try{ localStorage.setItem(CHAVE, oculto ? '1' : '0'); }catch(_){}
+    aplicarPainelDocumentos(oculto);
+  });
 }
 
 function escapeICS(str){
@@ -4118,6 +4140,7 @@ async function iniciarApp(){
   document.getElementById('printBtn').addEventListener('click', () => window.print());
   document.getElementById('notifBtn').addEventListener('click', ativarNotificacao);
 
+  ligarBotaoPainelDocumentos();
   document.getElementById('logoutBtn').addEventListener('click', async () => {
     await Promise.race([desligarPush(), new Promise(r => setTimeout(r, 3000))]);
     encerrarSessao();
