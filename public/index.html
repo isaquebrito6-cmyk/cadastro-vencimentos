@@ -1626,6 +1626,19 @@ function renderTable(){
     const input = document.querySelector(`input[data-date-for="${btn.dataset.clear}"]`);
     if(input) input.value = '';
   }));
+  tbody.querySelectorAll('[data-paste-date]').forEach(btn => btn.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    const chave = btn.dataset.pasteDate;
+    let texto = '';
+    try{ texto = await navigator.clipboard.readText(); }catch(_){}
+    // Se o navegador não liberar a leitura (ou não houver data copiada), abre uma caixa pra colar ou digitar.
+    if(!dataDoTextoColado(texto)){
+      texto = prompt('Cole ou digite a data (dd/mm/aaaa):', '');
+      if(texto === null || !texto.trim()) return;
+    }
+    const input = document.querySelector(`input[data-date-for="${chave}"]`);
+    if(input) aplicarDataColada(input, texto);
+  }));
   tbody.querySelectorAll('[data-quick-date]').forEach(btn => btn.addEventListener('click', (ev) => {
     ev.preventDefault();
     const input = document.querySelector(`input[data-date-for="${btn.dataset.quickDate}"]`);
@@ -1646,6 +1659,35 @@ function renderTable(){
     });
   });
 }
+
+// Lê a data de um texto copiado: a data sozinha ou no meio de uma frase ("Validade: 10/05/2027").
+// Se houver mais de uma data diferente no texto, não escolhe nenhuma.
+function dataDoTextoColado(texto){
+  const t = String(texto || '').trim();
+  const direto = converterData(t);
+  if(direto.iso) return direto.iso;
+  const achadas = (t.match(/(?<!\d)(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/.\-]\d{1,2}[\/.\-](\d{4}|\d{2}))(?!\d)/g) || [])
+    .map(d => converterData(d).iso).filter(Boolean);
+  const unicas = [...new Set(achadas)];
+  return unicas.length === 1 ? unicas[0] : null;
+}
+function aplicarDataColada(input, texto){
+  const iso = dataDoTextoColado(texto);
+  if(!iso){ showToast('Não reconheci a data. Copie só uma data, no formato dd/mm/aaaa.', 'error'); return; }
+  input.value = iso;
+  input.dispatchEvent(new Event('input', {bubbles:true}));
+  input.dispatchEvent(new Event('change', {bubbles:true}));
+  showToast(`Data ${iso.split('-').reverse().join('/')} colada. Toque em "Salvar colaborador".`);
+}
+// No computador: Ctrl+V direto em cima do campo de data.
+document.addEventListener('paste', ev => {
+  const alvo = ev.target;
+  if(!alvo || !alvo.matches || !alvo.matches('input[type=date]')) return;
+  const texto = ev.clipboardData && ev.clipboardData.getData('text');
+  if(!texto) return;
+  ev.preventDefault();
+  aplicarDataColada(alvo, texto);
+});
 
 function dataDaquiAMeses(meses){
   const d = new Date();
@@ -1728,6 +1770,7 @@ function rowHTML(e, docF){
           <label>${escapeHTML(sigla)}</label>
           <input type="date" data-date-for="${e.id}-${escapeHTML(sigla)}" id="fld-doc-${e.id}-${escapeHTML(sigla)}" value="${e.docs[sigla]||''}">
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <a class="clear-date" data-paste-date="${e.id}-${escapeHTML(sigla)}" href="#" title="Cola uma data que você já copiou">📋 colar data</a>
             <a class="clear-date" data-quick-date="${e.id}-${escapeHTML(sigla)}" data-meses="12" href="#" title="Define para daqui a 1 ano a partir de hoje">+1 ano</a>
             <a class="clear-date" data-quick-date="${e.id}-${escapeHTML(sigla)}" data-meses="24" href="#" title="Define para daqui a 2 anos a partir de hoje">+2 anos</a>
             <a class="clear-date" data-clear="${e.id}-${escapeHTML(sigla)}" href="#">limpar</a>
