@@ -11,3 +11,7 @@ run_worker_first = true
 binding = "DB"
 database_name = "cadastro-vencimentos-db"
 database_id = "9b0c7ffc-c85f-49fc-8c2f-2e5d7fcd99ee"
+
+# Aviso diário no celular: 11:00 UTC = 08:00 em Brasília.
+[triggers]
+crons = ["0 11 * * *"]

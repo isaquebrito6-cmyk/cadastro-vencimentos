@@ -569,7 +569,7 @@
     <p style="font-size:12px;color:var(--text-dim);margin:14px 0 0;line-height:1.6;">
       <b style="color:var(--text)">Como o aviso funciona:</b><br>
       • <b style="color:var(--text)">Banner no topo</b>: sempre que houver algo vencido ou dentro do prazo configurado, um aviso colorido aparece no topo desta página, assim que você abrir.<br>
-      • <b style="color:var(--text)">Notificação do navegador</b> (opcional): além do banner, mostra um pop-up do sistema ao abrir a página. Depende do navegador permitir notificações neste ambiente — pode não funcionar em todo lugar.
+      • <b style="color:var(--text)">Notificação do navegador</b> (opcional): mostra um aviso ao abrir o app e, uma vez por dia (por volta das 8h), mesmo com ele fechado, se houver vencimentos. Ative em cada aparelho. Tocar em "Sair" desliga o aviso diário até você entrar de novo. No iPhone, adicione o app à Tela de Início.
     </p>
   </div>
 
@@ -1230,8 +1230,10 @@ async function excluirTipoDocumento(sigla){
   try{
     await apiFetch('/api/doctype?sigla=' + encodeURIComponent(sigla), {method:'DELETE'});
     await refreshData();
+    return true;
   }catch(err){
     showToast('Não foi possível excluir: ' + err.message, 'error');
+    return false;
   }
 }
 
@@ -1298,9 +1300,9 @@ function renderLegend(){
       const sigla = btn.dataset.delDoctype;
       if(confirm(`Excluir "${sigla}" da lista de documentos? Isso remove esse campo de TODOS os colaboradores (as demais datas não são afetadas) e também os certificados anexados a esse documento.`)){
         openEditId = null;
-        await excluirTipoDocumento(sigla);
+        const excluiu = await excluirTipoDocumento(sigla);
         refreshDocFilterOptions();
-        showToast(`"${sigla}" removido dos documentos.`);
+        if(excluiu) showToast(`"${sigla}" removido dos documentos.`);
       }
     });
   });
@@ -1488,6 +1490,41 @@ async function checarNotificacaoNavegador(){
   }catch(err){ console.warn('Notificação não disponível neste ambiente', err); }
 }
 
+// ---------- Aviso com o app fechado (Web Push) ----------
+function chaveParaBytes(b64u){
+  const bin = atob(b64u.replace(/-/g,'+').replace(/_/g,'/'));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+async function registroPush(){
+  if(!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('push_nao_suportado');
+  const registro = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 8000))]);
+  if(!registro) throw new Error('service_worker_indisponivel');
+  return registro;
+}
+// Cria (ou reaproveita) a inscrição do aparelho e liga à empresa que está na tela.
+async function inscreverPush(testar){
+  const registro = await registroPush();
+  let inscricao = await registro.pushManager.getSubscription();
+  if(!inscricao){
+    const {chavePublica} = await apiFetch('/api/push');
+    inscricao = await registro.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: chaveParaBytes(chavePublica)});
+  }
+  await apiFetch('/api/push', {method:'POST', body: JSON.stringify({endpoint: inscricao.endpoint, testar: !!testar})});
+}
+function sincronizarPush(){
+  if(!CFG.notifAtivado || !('Notification' in window) || Notification.permission !== 'granted') return;
+  inscreverPush(false).catch(err => console.warn('Não foi possível atualizar o aviso com app fechado', err));
+}
+// Ao tocar em "Sair", este aparelho para de receber avisos (até entrar de novo).
+async function desligarPush(){
+  try{
+    const inscricao = await (await registroPush()).pushManager.getSubscription();
+    if(!inscricao) return;
+    try{ await apiFetch('/api/push?endpoint=' + encodeURIComponent(inscricao.endpoint), {method:'DELETE'}); }
+    finally{ await inscricao.unsubscribe(); }
+  }catch(err){ console.warn('Não foi possível desligar o aviso', err); }
+}
+
 async function ativarNotificacao(){
   const statusEl = document.getElementById('notifStatus');
   if(!('Notification' in window)){
@@ -1502,9 +1539,17 @@ async function ativarNotificacao(){
     }
     CFG.notifAtivado = true;
     guardarNotif();
-    const items = itensDentroDoLimiar();
-    await mostrarNotificacao('Vencimentos ASO / NR', items.length ? textoResumoAviso(items) : 'Aviso ativado. Não há vencimentos no prazo agora.');
-    statusEl.textContent = 'Ativado neste aparelho — o aviso aparece quando você abrir o app e houver vencimentos.';
+    statusEl.textContent = 'Ativando…';
+    try{
+      // O teste vem do servidor, pelo mesmo caminho do aviso diário.
+      await inscreverPush(true);
+      statusEl.textContent = 'Ativado neste aparelho. Um aviso de teste foi enviado. Com vencimentos no prazo, você será avisado todo dia por volta das 8h, mesmo com o app fechado.';
+    }catch(errPush){
+      console.warn('Aviso com app fechado indisponível', errPush);
+      const items = itensDentroDoLimiar();
+      await mostrarNotificacao('Vencimentos ASO / NR', items.length ? textoResumoAviso(items) : 'Aviso ativado. Não há vencimentos no prazo agora.');
+      statusEl.textContent = 'Ativado só para quando o app estiver aberto. Não consegui ativar o aviso com o app fechado; toque no botão para tentar de novo.';
+    }
   }catch(err){
     statusEl.textContent = 'Não foi possível mostrar a notificação neste aparelho. O aviso no topo da página continua funcionando.';
   }
@@ -3650,6 +3695,7 @@ async function trocarEmpresa(empresaId){
   EMPRESA_ATUAL = {id: parseInt(empresaId, 10)};
   openEditId = null;
   await refreshData();
+  sincronizarPush();
   showToast(`Mostrando dados de "${EMPRESA_ATUAL && EMPRESA_ATUAL.nome ? EMPRESA_ATUAL.nome : ''}".`);
 }
 
@@ -3887,6 +3933,7 @@ async function iniciarApp(){
   CFG.notifAtivado = notifGuardada();
   if(CFG.notifAtivado && 'Notification' in window && Notification.permission === 'granted') document.getElementById('notifStatus').textContent = 'Aviso ativado neste aparelho.';
   checarNotificacaoNavegador();
+  sincronizarPush();
   setInterval(checarNotificacaoNavegador, 60 * 60 * 1000); // reavalia a cada hora em sessões longas
   atualizarSetasOrdenacao();
 
@@ -4071,7 +4118,8 @@ async function iniciarApp(){
   document.getElementById('printBtn').addEventListener('click', () => window.print());
   document.getElementById('notifBtn').addEventListener('click', ativarNotificacao);
 
-  document.getElementById('logoutBtn').addEventListener('click', () => {
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    await Promise.race([desligarPush(), new Promise(r => setTimeout(r, 3000))]);
     encerrarSessao();
   });
   document.getElementById('manageUsersBtn').addEventListener('click', () => {

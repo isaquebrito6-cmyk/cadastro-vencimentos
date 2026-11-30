@@ -1,4 +1,8 @@
 import { hashPassword, verifyPassword, makeSessionToken, getSession, json, generateRecoveryCode, usernameValido } from './lib/auth.js';
+import { endpointValido, garantirTabelasPush, chavesVapid, enviarPush, resumoEmpresa, inscricaoValida, apagarInscricao, enviarAvisosDiarios } from './lib/push.js';
+
+// Identificação exigida pelos serviços de push (pode ser trocada pela variável PUSH_CONTATO).
+const PUSH_CONTATO_PADRAO = 'https://github.com/isaquebrito6-cmyk/cadastro-vencimentos';
 
 const SIGLA_VALIDA = /^[A-Z0-9][A-Z0-9 \-\/.+]{0,19}$/;
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -1184,7 +1188,57 @@ async function handleHistorico(request, env, url) {
   return json({ error: 'method_not_allowed' }, 405);
 }
 
+// ---------- Aviso com o app fechado (Web Push) ----------
+async function handlePush(request, env, url) {
+  const db = env.DB;
+  const contato = env.PUSH_CONTATO || PUSH_CONTATO_PADRAO;
+  let body = {};
+  if (request.method === 'POST') {
+    try { body = (await request.json()) || {}; } catch { return json({ error: 'invalid_body' }, 400); }
+  }
+
+  // O service worker não tem o login: ele se identifica pelo endereço secreto da própria inscrição,
+  // e recebe só as quantidades (nenhum nome).
+  if (url.pathname === '/api/push-resumo') {
+    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    const inscricao = await inscricaoValida(db, String(body.endpoint || ''));
+    if (!inscricao) return json({ error: 'nao_encontrado' }, 404);
+    return json(await resumoEmpresa(db, inscricao.empresa_id));
+  }
+
+  const session = await obterSessao(request, env);
+  if (!session) return json({ error: 'unauthorized' }, 401);
+
+  if (request.method === 'GET') return json({ chavePublica: (await chavesVapid(db)).publica });
+
+  const endpoint = String(body.endpoint || url.searchParams.get('endpoint') || '');
+  if (!endpointValido(endpoint)) return json({ error: 'endpoint_invalido' }, 400);
+  await garantirTabelasPush(db);
+
+  if (request.method === 'DELETE') {
+    await apagarInscricao(db, endpoint);
+    return json({ ok: true });
+  }
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+
+  const resolvido = await resolverEmpresa(session, url, db);
+  if (!resolvido.ok) return json({ error: resolvido.error }, 403);
+  await db.prepare(`INSERT INTO push_inscricoes (endpoint, username, empresa_id) VALUES (?, ?, ?)
+    ON CONFLICT(endpoint) DO UPDATE SET username = excluded.username, empresa_id = excluded.empresa_id`)
+    .bind(endpoint, session.username, resolvido.empresaId).run();
+
+  if (!body.testar) return json({ ok: true });
+  const resp = await enviarPush(endpoint, await chavesVapid(db), contato);
+  if (!resp.ok) return json({ error: 'push_recusado', status: resp.status }, 502);
+  return json({ ok: true, testado: true });
+}
+
 export default {
+  // Chamado pelo agendamento do wrangler.toml (todo dia às 8h de Brasília).
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(enviarAvisosDiarios(env.DB, env.PUSH_CONTATO || PUSH_CONTATO_PADRAO));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
@@ -1201,6 +1255,7 @@ export default {
       if (p === '/api/foto') return await handleFoto(request, env, url);
       if (p === '/api/ocr-lista') return await handleOcrLista(request, env, url);
       if (p === '/api/doctype') return await handleDoctype(request, env, url);
+      if (p === '/api/push' || p === '/api/push-resumo') return await handlePush(request, env, url);
       if (p === '/api/config') return await handleConfig(request, env, url);
       if (p === '/api/users') return await handleUsers(request, env, url);
     } catch (err) {

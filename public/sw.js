@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vencimentos-cache-v64';
+const CACHE_NAME = 'vencimentos-cache-v65';
 const APP_SHELL = ['/', '/index.html', '/manifest.json', '/icon-512.png', '/icon-180.png'];
 
 self.addEventListener('install', (event) => {
@@ -53,3 +53,23 @@ self.addEventListener('notificationclick', (event) => {
       .then((lista) => (lista.length ? lista[0].focus() : self.clients.openWindow('/')))
   );
 });
+
+// Aviso enviado pelo servidor, mesmo com o app fechado. O "toque" vem vazio; o resumo é buscado aqui.
+async function mostrarAvisoDoServidor() {
+  let corpo = 'Abra o app para conferir os vencimentos.';
+  try {
+    const inscricao = await self.registration.pushManager.getSubscription();
+    const resp = await fetch('/api/push-resumo', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: inscricao.endpoint }),
+    });
+    if (resp.ok) {
+      const r = await resp.json();
+      corpo = r.vencidos || r.aVencer
+        ? `${r.vencidos} documento(s) vencido(s) e ${r.aVencer} vencendo em até ${r.avisoDias} dias.`
+        : 'Aviso ativado. Não há vencimentos no prazo agora.';
+    }
+  } catch (_) { /* sem internet: mostra o texto genérico */ }
+  await self.registration.showNotification('Vencimentos ASO / NR', { body: corpo, icon: '/icon-180.png', tag: 'vencimentos' });
+}
+self.addEventListener('push', (event) => event.waitUntil(mostrarAvisoDoServidor()));
