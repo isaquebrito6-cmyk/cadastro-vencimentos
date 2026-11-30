@@ -1457,39 +1457,56 @@ function renderAvisos(){
   });
 }
 
-function checarNotificacaoNavegador(){
+// A opção de aviso vale para este aparelho (a permissão do navegador também é por aparelho).
+const CHAVE_NOTIF = 'vencimentos-notif-ativado';
+function notifGuardada(){ try{ return localStorage.getItem(CHAVE_NOTIF) === '1'; }catch(_){ return false; } }
+function guardarNotif(){ try{ localStorage.setItem(CHAVE_NOTIF, '1'); }catch(_){} }
+
+// No Chrome do Android só funciona pelo service worker; "new Notification" dá erro lá.
+async function mostrarNotificacao(titulo, corpo){
+  const opcoes = {body: corpo, icon: '/icon-180.png', tag: 'vencimentos'};
+  if('serviceWorker' in navigator){
+    const registro = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 5000))]);
+    if(registro && registro.showNotification){ await registro.showNotification(titulo, opcoes); return; }
+  }
+  new Notification(titulo, opcoes);
+}
+
+function textoResumoAviso(items){
+  const vencidos = items.filter(i => i.dias < 0).length;
+  return `${vencidos} documento(s) vencido(s) e ${items.length - vencidos} vencendo em até ${CFG.avisoDias} dias.`;
+}
+
+async function checarNotificacaoNavegador(){
   if(!CFG.notifAtivado) return;
   if(!('Notification' in window)) return;
   if(Notification.permission !== 'granted') return;
   const items = itensDentroDoLimiar();
   if(items.length === 0) return;
-  const vencidos = items.filter(i => i.dias < 0).length;
-  const aVencer = items.length - vencidos;
   try{
-    new Notification('Vencimentos ASO / NR', {
-      body: `${vencidos} documento(s) vencido(s) e ${aVencer} vencendo em até ${CFG.avisoDias} dias.`,
-    });
+    await mostrarNotificacao('Vencimentos ASO / NR', textoResumoAviso(items));
   }catch(err){ console.warn('Notificação não disponível neste ambiente', err); }
 }
 
 async function ativarNotificacao(){
   const statusEl = document.getElementById('notifStatus');
   if(!('Notification' in window)){
-    statusEl.textContent = 'Notificações não são suportadas neste navegador/ambiente.';
+    statusEl.textContent = 'Este navegador não mostra notificações. No iPhone, adicione o app à Tela de Início e abra por lá.';
     return;
   }
   try{
     const perm = await Notification.requestPermission();
-    if(perm === 'granted'){
-      CFG.notifAtivado = true;
-      await persistConfig();
-      statusEl.textContent = 'Ativado — você verá um aviso ao abrir esta página se houver vencimentos.';
-      checarNotificacaoNavegador();
-    } else {
-      statusEl.textContent = 'Permissão não concedida pelo navegador.';
+    if(perm !== 'granted'){
+      statusEl.textContent = 'O navegador bloqueou as notificações. Libere nas permissões deste site e toque de novo.';
+      return;
     }
+    CFG.notifAtivado = true;
+    guardarNotif();
+    const items = itensDentroDoLimiar();
+    await mostrarNotificacao('Vencimentos ASO / NR', items.length ? textoResumoAviso(items) : 'Aviso ativado. Não há vencimentos no prazo agora.');
+    statusEl.textContent = 'Ativado neste aparelho — o aviso aparece quando você abrir o app e houver vencimentos.';
   }catch(err){
-    statusEl.textContent = 'Não foi possível ativar notificações neste ambiente. O banner no topo da página continua funcionando normalmente.';
+    statusEl.textContent = 'Não foi possível mostrar a notificação neste aparelho. O aviso no topo da página continua funcionando.';
   }
 }
 
@@ -3867,6 +3884,8 @@ async function iniciarApp(){
   refreshDocFilterOptions();
   renderAll();
   { const y0 = restaurarEstadoUI(); if(y0 != null) rolarPara(y0); }
+  CFG.notifAtivado = notifGuardada();
+  if(CFG.notifAtivado && 'Notification' in window && Notification.permission === 'granted') document.getElementById('notifStatus').textContent = 'Aviso ativado neste aparelho.';
   checarNotificacaoNavegador();
   setInterval(checarNotificacaoNavegador, 60 * 60 * 1000); // reavalia a cada hora em sessões longas
   atualizarSetasOrdenacao();

@@ -44,3 +44,12 @@ self.addEventListener('fetch', (event) => {
       : caches.match(event.request).then((cached) => cached || buscarERegistrar())
   );
 });
+
+// Tocar no aviso abre o app (ou volta para ele, se já estiver aberto).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((lista) => (lista.length ? lista[0].focus() : self.clients.openWindow('/')))
+  );
+});
