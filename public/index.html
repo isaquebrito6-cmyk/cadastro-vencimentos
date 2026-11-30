@@ -1045,7 +1045,7 @@ function restaurarEstadoUI(){
     if(q && typeof st.q === 'string') q.value = st.q;
     if(sf && typeof st.status === 'string') sf.value = st.status;
     if(df && typeof st.doc === 'string' && Array.from(df.options).some(o => o.value === st.doc)) df.value = st.doc;
-    if(['nome', 'status_geral', 'proxVenc'].includes(st.sortKey)){ sortKey = st.sortKey; sortDir = st.sortDir === -1 ? -1 : 1; }
+    // A ordem não é restaurada de propósito: ao abrir, o cadastro começa sempre de A a Z.
     atualizarSetasOrdenacao();
     if(st.id){
       let e = DATA.find(x => x.id === st.id);
@@ -4135,6 +4135,13 @@ async function iniciarApp(){
     ev.preventDefault();
     await lerArquivoImport(ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]);
   });
+  // Os atalhos dos painéis ordenam por urgência; ao voltar para "todos", a lista volta para A a Z.
+  // (Estes ouvintes vêm antes dos que redesenham a tabela.)
+  ['statusFilter', 'docFilter'].forEach(id => document.getElementById(id).addEventListener('change', () => {
+    if(document.getElementById('statusFilter').value || document.getElementById('docFilter').value) return;
+    sortKey = 'nome'; sortDir = 1;
+    atualizarSetasOrdenacao();
+  }));
   document.getElementById('searchInput').addEventListener('input', renderTable);
   document.getElementById('statusFilter').addEventListener('change', renderTable);
   document.getElementById('docFilter').addEventListener('change', renderTable);

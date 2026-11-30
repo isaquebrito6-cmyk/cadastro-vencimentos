@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vencimentos-cache-v67';
+const CACHE_NAME = 'vencimentos-cache-v68';
 const APP_SHELL = ['/', '/index.html', '/manifest.json', '/icon-512.png', '/icon-180.png'];
 
 self.addEventListener('install', (event) => {
