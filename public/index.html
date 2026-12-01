@@ -238,7 +238,7 @@
     body.printing-card #printArea img{width:85.6mm;height:54mm;display:block;margin:0 0 6mm 0;page-break-inside:avoid;}
     @page{margin:10mm;}
   }
-  @media print{ body{background:#fff;color:#000;} .toolbar,.banner,.row-actions,#docPanelToggle{display:none;} }
+  @media print{ body{background:#fff;color:#000;} .toolbar,.banner,.row-actions,#docPanelToggle,#docIndexToggle{display:none;} }
 </style>
 </head>
 <body>
@@ -625,7 +625,8 @@
     </table>
   </div>
 
-  <div class="section-head"><span class="idx">03</span><h2>Índice de Documentos</h2><span class="line"></span></div>
+  <div class="section-head"><span class="idx">03</span><h2>Índice de Documentos</h2><span class="line"></span><button type="button" class="btn ghost" id="docIndexToggle" aria-controls="docIndexBody" aria-expanded="true">🙈 Ocultar</button></div>
+  <div id="docIndexBody">
   <p class="section-sub">Clique no ✕ de um cartão para excluir aquele tipo de documento. Use o formulário abaixo para incluir uma nova NR — ela entra automaticamente na posição certa, em ordem numérica.</p>
   <div class="legend-grid" id="docLegend" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:14px;"></div>
 
@@ -642,6 +643,7 @@
       <button class="btn primary" id="addDocTypeBtn">➕ Incluir NR</button>
     </div>
     <div id="novoDocMsg" style="font-size:12px;color:var(--red);margin-top:8px;"></div>
+  </div>
   </div>
 
   <div class="section-head"><span class="idx">04</span><h2>Histórico</h2><span class="line"></span></div>
@@ -1576,6 +1578,26 @@ function ligarBotaoPainelDocumentos(){
     oculto = !oculto;
     try{ localStorage.setItem(CHAVE, oculto ? '1' : '0'); }catch(_){}
     aplicarPainelDocumentos(oculto);
+  });
+}
+
+// ---------- Índice de Documentos: mesmo botão ocultar / mostrar (inclui o formulário de nova NR) ----------
+function ligarBotaoIndiceDocumentos(){
+  const CHAVE = 'vencimentos-indice-docs-oculto';
+  const corpo = document.getElementById('docIndexBody');
+  const botao = document.getElementById('docIndexToggle');
+  let oculto = false;
+  try{ oculto = localStorage.getItem(CHAVE) === '1'; }catch(_){}
+  const aplicar = () => {
+    corpo.style.display = oculto ? 'none' : '';
+    botao.textContent = oculto ? '👁️ Mostrar' : '🙈 Ocultar';
+    botao.setAttribute('aria-expanded', String(!oculto));
+  };
+  aplicar();
+  botao.addEventListener('click', () => {
+    oculto = !oculto;
+    try{ localStorage.setItem(CHAVE, oculto ? '1' : '0'); }catch(_){}
+    aplicar();
   });
 }
 
@@ -4150,6 +4172,7 @@ async function iniciarApp(){
   document.getElementById('notifBtn').addEventListener('click', ativarNotificacao);
 
   ligarBotaoPainelDocumentos();
+  ligarBotaoIndiceDocumentos();
   document.getElementById('logoutBtn').addEventListener('click', async () => {
     await Promise.race([desligarPush(), new Promise(r => setTimeout(r, 3000))]);
     encerrarSessao();
